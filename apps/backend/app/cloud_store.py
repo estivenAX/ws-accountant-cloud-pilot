@@ -198,7 +198,9 @@ class CloudStore:
             if existing:
                 if existing['workspace_id']!=workspace or existing['user_id']!=principal['id'] or existing['fingerprint']!=fingerprint:raise CloudError('REQUEST_CONFLICT')
                 return self.public_job(existing)
-            if c.scalar(select(func.count()).select_from(jobs).where(jobs.c.user_id==principal['id'],jobs.c.created>time.time()-60))>=20:raise CloudError('JOB_RATE_LIMIT',429)
+            reads={'snapshot','panel','view'}
+            category=jobs.c.kind.in_(reads) if kind in reads else jobs.c.kind.not_in(reads)
+            if c.scalar(select(func.count()).select_from(jobs).where(jobs.c.user_id==principal['id'],jobs.c.created>time.time()-60,category))>=(60 if kind in reads else 20):raise CloudError('JOB_RATE_LIMIT',429)
             if kind=='upload' and c.scalar(select(func.count()).select_from(jobs).where(jobs.c.kind=='upload',jobs.c.status.in_(['PENDING','DISPATCHED','UNCERTAIN'])))>=4:raise CloudError('UPLOAD_QUEUE_LIMIT',429)
             if c.scalar(select(func.count()).select_from(jobs).where(jobs.c.workspace_id==workspace,jobs.c.status.in_(['PENDING','DISPATCHED','UNCERTAIN'])))>=20:raise CloudError('WORKSPACE_QUEUE_LIMIT',429)
             c.execute(insert(jobs).values(id=request_id,workspace_id=workspace,user_id=principal['id'],kind=kind,payload=payload,fingerprint=fingerprint,status='PENDING',created=time.time()))
