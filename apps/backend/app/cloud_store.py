@@ -173,8 +173,11 @@ class CloudStore:
         import json
         try:request_id=str(uuid.UUID(request_id))
         except (ValueError,TypeError,AttributeError):raise CloudError('REQUEST_ID_REQUIRED',422)
-        if kind not in {'snapshot','validate','upload','start','continue'} or not isinstance(payload,dict):raise CloudError('JOB_INPUT_INVALID',422)
-        if kind in {'snapshot','validate'} and payload:raise CloudError('JOB_INPUT_INVALID',422)
+        if kind not in {'snapshot','validate','panel','view','upload','start','continue'} or not isinstance(payload,dict):raise CloudError('JOB_INPUT_INVALID',422)
+        if kind in {'snapshot','validate','panel'} and payload:raise CloudError('JOB_INPUT_INVALID',422)
+        if kind=='view':
+            from .cloud_panel import valid_view
+            if not valid_view(payload):raise CloudError('VIEW_INPUT_INVALID',422)
         if kind in {'start','continue'}:
             ids=payload.get('invoice_ids')
             if set(payload)!=({'invoice_ids','batch_id'} if kind=='continue' else {'invoice_ids'}) or not isinstance(ids,list) or not 1<=len(ids)<=100 or any(type(i) is not int or i<1 for i in ids) or len(set(ids))!=len(ids):raise CloudError('JOB_INPUT_INVALID',422)
@@ -190,7 +193,7 @@ class CloudStore:
             payload={**payload,'sha256':hashlib.sha256(data).hexdigest()}
         fingerprint=digest(json.dumps([kind,payload],sort_keys=True))
         with self.transaction() as c:
-            self.member(c,principal,workspace,write=kind!='snapshot')
+            self.member(c,principal,workspace,write=kind not in {'snapshot','panel','view'})
             existing=c.execute(select(jobs).where(jobs.c.id==request_id)).mappings().first()
             if existing:
                 if existing['workspace_id']!=workspace or existing['user_id']!=principal['id'] or existing['fingerprint']!=fingerprint:raise CloudError('REQUEST_CONFLICT')
@@ -231,12 +234,12 @@ class CloudStore:
             uncertain=c.execute(select(jobs).where(jobs.c.agent_id==a['id'],jobs.c.status=='UNCERTAIN').order_by(jobs.c.created).limit(1)).mappings().first()
             if a['recovery_only']:return {**dict(uncertain),'company_id':workspace['company_id'],'recovered':True} if uncertain else None
             query=select(jobs).where(jobs.c.workspace_id==a['workspace_id'],jobs.c.status=='PENDING')
-            if uncertain:query=query.where(jobs.c.kind=='snapshot')
+            if uncertain:query=query.where(jobs.c.kind.in_(['snapshot','panel','view']))
             for row in c.execute(query.order_by(jobs.c.created)).mappings():
                 user=c.execute(select(users).where(users.c.id==row['user_id'],users.c.active==True)).mappings().first()
                 try:
                     if not user:raise CloudError('SESSION_REQUIRED')
-                    self.member(c,dict(user),a['workspace_id'],write=row['kind']!='snapshot')
+                    self.member(c,dict(user),a['workspace_id'],write=row['kind'] not in {'snapshot','panel','view'})
                 except CloudError:
                     c.execute(update(jobs).where(jobs.c.id==row['id']).values(status='CANCELLED',payload={}));continue
                 c.execute(update(jobs).where(jobs.c.id==row['id']).values(status='DISPATCHED',agent_id=a['id'],dispatched=time.time()))
@@ -255,9 +258,9 @@ class CloudStore:
                 return {'status':row['status']}
             if result.get('company_id')!=c.scalar(select(workspaces.c.company_id).where(workspaces.c.id==a['workspace_id'])):raise CloudError('RESULT_COMPANY_MISMATCH',403)
             c.execute(update(jobs).where(jobs.c.id==job_id).values(status=status,result=result,payload={} if status in {'DONE','FAILED'} else row['payload']))
-            if row['kind'] in {'snapshot','validate'} and status=='DONE':
+            if row['kind'] in {'snapshot','validate','panel','view'} and status=='DONE':
                 # Keep a bounded cache, while preserving every request identity,
                 # fingerprint and audit event for replay protection.
-                older=list(c.execute(select(jobs.c.id).where(jobs.c.workspace_id==a['workspace_id'],jobs.c.kind.in_(['snapshot','validate']),jobs.c.status=='DONE').order_by(jobs.c.created.desc()).offset(5)).scalars())
+                older=list(c.execute(select(jobs.c.id).where(jobs.c.workspace_id==a['workspace_id'],jobs.c.kind.in_(['snapshot','validate','panel','view']),jobs.c.status=='DONE').order_by(jobs.c.created.desc()).offset(5)).scalars())
                 if older:c.execute(update(jobs).where(jobs.c.id.in_(older)).values(result={'company_id':result['company_id'],'snapshot_expired':True}))
             self.event(c,a['id'],'JOB_'+status,job_id,a['workspace_id']);return {'status':status}

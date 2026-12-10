@@ -5,7 +5,7 @@ import os
 from pathlib import Path
 from urllib.parse import urlsplit
 from fastapi import FastAPI, Request
-from fastapi.responses import JSONResponse, FileResponse
+from fastapi.responses import JSONResponse, FileResponse, HTMLResponse
 from sqlalchemy import create_engine, select, delete
 from sqlalchemy.engine import make_url
 from .cloud_store import CloudStore, CloudError, sessions, digest, control
@@ -78,6 +78,27 @@ def create_app(*,engine=None,origin=None,bootstrap_token=None):
         with engine.connect() as c:
             if c.scalar(select(control.c.schema_version).where(control.c.id==1))!=1:raise CloudError('SCHEMA_INCOMPATIBLE',503)
         return {'status':'READY','service':'CLOUD_PILOT','schema_version':1}
+
+    @app.get('/app')
+    def original_panel(request:Request):
+        principal(request)
+        path=STATIC/'panel'/'index.html'
+        if not path.is_file():raise CloudError('PANEL_BUILD_REQUIRED',503)
+        return HTMLResponse('<meta name="ws-cloud-panel" content="1">'+path.read_text(encoding='utf-8'))
+
+    @app.get('/assets/{name}')
+    def panel_asset(name:str,request:Request):
+        import re
+        principal(request)
+        if not re.fullmatch(r'[A-Za-z0-9_-]+\.(js|css)',name):raise CloudError('ASSET_NOT_FOUND',404)
+        path=STATIC/'panel'/'assets'/name
+        if not path.is_file():raise CloudError('ASSET_NOT_FOUND',404)
+        return FileResponse(path,media_type='application/javascript' if name.endswith('.js') else 'text/css')
+
+    @app.get('/account')
+    def account(request:Request):
+        principal(request)
+        return FileResponse(STATIC/'index.html',media_type='text/html')
 
     @app.get('/')
     def index():return FileResponse(STATIC/'index.html',media_type='text/html')
