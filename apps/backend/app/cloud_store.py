@@ -216,6 +216,13 @@ class CloudStore:
             self.member(c,principal,workspace)
             return [self.public_job(r) for r in c.execute(select(jobs).where(jobs.c.workspace_id==workspace).order_by(jobs.c.created.desc()).limit(100)).mappings()]
 
+    def get_job(self,principal,workspace,job_id):
+        with self.engine.connect() as c:
+            self.member(c,principal,workspace)
+            row=c.execute(select(jobs).where(jobs.c.workspace_id==workspace,jobs.c.id==job_id)).mappings().first()
+            if not row:raise CloudError('JOB_NOT_FOUND',404)
+            return self.public_job(row)
+
     def agent(self,c,token):
         if not token or len(token)>128:raise CloudError('AGENT_AUTH_REQUIRED',401)
         row=c.execute(select(agents).where(agents.c.digest==digest(token),agents.c.active==True)).mappings().first()

@@ -146,6 +146,9 @@ def create_app(*,engine=None,origin=None,bootstrap_token=None):
     @app.get('/api/workspaces/{workspace}/jobs')
     def list_jobs(workspace:str,request:Request):return {'items':store.list_jobs(principal(request),workspace)}
 
+    @app.get('/api/workspaces/{workspace}/jobs/{job_id}')
+    def get_job(workspace:str,job_id:str,request:Request):return store.get_job(principal(request),workspace,job_id)
+
     @app.post('/api/workspaces/{workspace}/jobs')
     async def enqueue(workspace:str,request:Request):
         user=principal(request)
