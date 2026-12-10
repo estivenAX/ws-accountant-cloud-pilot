@@ -173,8 +173,8 @@ class CloudStore:
         import json
         try:request_id=str(uuid.UUID(request_id))
         except (ValueError,TypeError,AttributeError):raise CloudError('REQUEST_ID_REQUIRED',422)
-        if kind not in {'snapshot','upload','start','continue'} or not isinstance(payload,dict):raise CloudError('JOB_INPUT_INVALID',422)
-        if kind=='snapshot' and payload:raise CloudError('JOB_INPUT_INVALID',422)
+        if kind not in {'snapshot','validate','upload','start','continue'} or not isinstance(payload,dict):raise CloudError('JOB_INPUT_INVALID',422)
+        if kind in {'snapshot','validate'} and payload:raise CloudError('JOB_INPUT_INVALID',422)
         if kind in {'start','continue'}:
             ids=payload.get('invoice_ids')
             if set(payload)!=({'invoice_ids','batch_id'} if kind=='continue' else {'invoice_ids'}) or not isinstance(ids,list) or not 1<=len(ids)<=100 or any(type(i) is not int or i<1 for i in ids) or len(set(ids))!=len(ids):raise CloudError('JOB_INPUT_INVALID',422)
@@ -255,9 +255,9 @@ class CloudStore:
                 return {'status':row['status']}
             if result.get('company_id')!=c.scalar(select(workspaces.c.company_id).where(workspaces.c.id==a['workspace_id'])):raise CloudError('RESULT_COMPANY_MISMATCH',403)
             c.execute(update(jobs).where(jobs.c.id==job_id).values(status=status,result=result,payload={} if status in {'DONE','FAILED'} else row['payload']))
-            if row['kind']=='snapshot' and status=='DONE':
+            if row['kind'] in {'snapshot','validate'} and status=='DONE':
                 # Keep a bounded cache, while preserving every request identity,
                 # fingerprint and audit event for replay protection.
-                older=list(c.execute(select(jobs.c.id).where(jobs.c.workspace_id==a['workspace_id'],jobs.c.kind=='snapshot',jobs.c.status=='DONE').order_by(jobs.c.created.desc()).offset(5)).scalars())
+                older=list(c.execute(select(jobs.c.id).where(jobs.c.workspace_id==a['workspace_id'],jobs.c.kind.in_(['snapshot','validate']),jobs.c.status=='DONE').order_by(jobs.c.created.desc()).offset(5)).scalars())
                 if older:c.execute(update(jobs).where(jobs.c.id.in_(older)).values(result={'company_id':result['company_id'],'snapshot_expired':True}))
             self.event(c,a['id'],'JOB_'+status,job_id,a['workspace_id']);return {'status':status}
