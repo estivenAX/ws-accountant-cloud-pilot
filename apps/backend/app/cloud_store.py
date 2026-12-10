@@ -173,11 +173,14 @@ class CloudStore:
         import json
         try:request_id=str(uuid.UUID(request_id))
         except (ValueError,TypeError,AttributeError):raise CloudError('REQUEST_ID_REQUIRED',422)
-        if kind not in {'snapshot','validate','panel','view','upload','start','continue'} or not isinstance(payload,dict):raise CloudError('JOB_INPUT_INVALID',422)
+        if kind not in {'snapshot','validate','panel','view','upload','start','continue','review'} or not isinstance(payload,dict):raise CloudError('JOB_INPUT_INVALID',422)
         if kind in {'snapshot','validate','panel'} and payload:raise CloudError('JOB_INPUT_INVALID',422)
         if kind=='view':
             from .cloud_panel import valid_view
             if not valid_view(payload):raise CloudError('VIEW_INPUT_INVALID',422)
+        if kind=='review':
+            from .cloud_actions import valid_review
+            if not valid_review(payload):raise CloudError('REVIEW_INPUT_INVALID',422)
         if kind in {'start','continue'}:
             ids=payload.get('invoice_ids')
             if set(payload)!=({'invoice_ids','batch_id'} if kind=='continue' else {'invoice_ids'}) or not isinstance(ids,list) or not 1<=len(ids)<=100 or any(type(i) is not int or i<1 for i in ids) or len(set(ids))!=len(ids):raise CloudError('JOB_INPUT_INVALID',422)
