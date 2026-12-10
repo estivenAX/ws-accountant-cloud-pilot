@@ -1,0 +1,5 @@
+# Independent control plane: no ERP clients, OCR or browser runtime in Render.
+fastapi==0.141.1
+SQLAlchemy==2.0.52
+psycopg[binary]==3.3.5
+uvicorn==0.52.4

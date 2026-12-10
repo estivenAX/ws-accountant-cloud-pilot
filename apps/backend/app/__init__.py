@@ -1,0 +1,1 @@
+"""WS Accountant AI backend."""

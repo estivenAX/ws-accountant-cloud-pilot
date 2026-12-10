@@ -1,0 +1,16 @@
+# Private pilot control plane only. Never deploy app.web:app publicly.
+# PostgreSQL lives externally (Neon Free); no expiring Render database is created.
+services:
+  - type: web
+    name: ws-accountant-pilot
+    runtime: python
+    plan: free
+    autoDeployTrigger: "off"
+    buildCommand: pip install -r apps/backend/requirements-cloud.txt
+    startCommand: python -m uvicorn app.cloud_app:create_app --factory --app-dir apps/backend --host 0.0.0.0 --port $PORT --no-access-log --limit-concurrency 12
+    healthCheckPath: /health/live
+    envVars:
+      - key: WS_CLOUD_DATABASE_URL
+        sync: false
+      - key: WS_CLOUD_BOOTSTRAP_TOKEN
+        sync: false
